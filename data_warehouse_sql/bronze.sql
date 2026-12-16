@@ -3,7 +3,8 @@
    WARNING: this script drops the table (and its data) if it already exists.
    IDs and measures are typed; transaction_id stays text (may contain dashes).
    instance_date stays text and is converted in the Silver layer.
-   Column order must match the CSV header exactly. */
+   Column order must match the CSV header exactly. 
+NOTE: I have changed the DDL later */
 
 IF OBJECT_ID('bronze.dld_transactions', 'U') IS NOT NULL
     DROP TABLE bronze.dld_transactions;
@@ -58,3 +59,29 @@ CREATE TABLE bronze.dld_transactions (
     no_of_parties_role_3    INT
 );
 GO
+/* CHANGE TABLE DATA TYPE AND INSERT Data to bronze.dld_transactions  */ 
+-- 1
+DECLARE @sql NVARCHAR(MAX) = N'';
+
+SELECT @sql += N'ALTER TABLE bronze.dld_transactions ALTER COLUMN ' 
+             + QUOTENAME(COLUMN_NAME) + N' NVARCHAR(500);' + CHAR(13)
+FROM INFORMATION_SCHEMA.COLUMNS
+WHERE TABLE_SCHEMA = 'bronze' 
+  AND TABLE_NAME = 'dld_transactions';
+
+EXEC sp_executesql @sql;
+
+--
+TRUNCATE TABLE bronze.dld_transactions;
+
+BULK INSERT bronze.dld_transactions
+FROM 'C:\Users\tc\Downloads\Dubai_DWH\Transactions.csv'
+WITH (
+    FORMAT = 'CSV',
+    FIRSTROW = 2,
+    FIELDTERMINATOR = ',',
+    ROWTERMINATOR = '0x0a',
+    CODEPAGE = '65001',
+    TABLOCK
+);
+go
