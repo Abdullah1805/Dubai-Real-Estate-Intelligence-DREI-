@@ -492,3 +492,23 @@ FROM silver.dld_transactions
 GROUP BY procedure_name_en
 ORDER BY TotalTransactions DESC;
 go
+SELECT
+    COUNT(*) AS TotalRows,
+
+    COUNT(procedure_name_en) AS NonNullValues,
+
+    COUNT(DISTINCT procedure_name_en) AS DistinctProcedures,
+
+    SUM(CASE
+        WHEN DATALENGTH(procedure_name_en)
+           <> DATALENGTH(LTRIM(RTRIM(procedure_name_en)))
+        THEN 1 ELSE 0
+    END) AS RowsWithOuterSpaces,
+
+    SUM(CASE
+        WHEN procedure_name_en LIKE N'%  %'
+        THEN 1 ELSE 0
+    END) AS RowsWithRepeatedSpaces
+
+FROM silver.dld_transactions;
+go
