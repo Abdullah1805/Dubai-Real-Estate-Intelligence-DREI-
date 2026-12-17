@@ -442,3 +442,17 @@ SELECT
     SUM(CASE WHEN meter_rent_price = 0 THEN 1 ELSE 0 END) AS ZeroMeterRentPrice
 FROM silver.dld_transactions;
 go
+SELECT
+    SourceBronzeRowID,
+    transaction_id,
+    trans_group_en,
+    procedure_name_en,
+    procedure_area,
+    actual_worth,
+    meter_sale_price,
+    rent_value,
+    meter_rent_price
+FROM silver.dld_transactions
+WHERE meter_sale_price = 0
+   OR meter_rent_price = 0;
+go
