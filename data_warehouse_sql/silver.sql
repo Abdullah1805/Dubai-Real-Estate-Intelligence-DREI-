@@ -58,3 +58,192 @@ CREATE TABLE silver.dld_transactions
     LoadDate DATETIME2 DEFAULT SYSDATETIME()
 );
 GO
+SELECT COUNT(*) AS TotalRows
+FROM bronze.dld_transactions;
+go
+SELECT TOP 20
+    BronzeRowID,
+    instance_date,
+    TRY_CONVERT(DATE, instance_date, 105) AS ConvertedDate
+FROM bronze.dld_transactions
+WHERE NULLIF(LTRIM(RTRIM(instance_date)), '') IS NOT NULL;
+go
+SELECT
+    SUM(CASE
+        WHEN NULLIF(LTRIM(RTRIM(procedure_id)), '') IS NOT NULL
+         AND TRY_CONVERT(INT, procedure_id) IS NULL
+        THEN 1 ELSE 0
+    END) AS InvalidProcedureID,
+
+    SUM(CASE
+        WHEN NULLIF(LTRIM(RTRIM(procedure_area)), '') IS NOT NULL
+         AND TRY_CONVERT(DECIMAL(18,2), procedure_area) IS NULL
+        THEN 1 ELSE 0
+    END) AS InvalidProcedureArea,
+
+    SUM(CASE
+        WHEN NULLIF(LTRIM(RTRIM(actual_worth)), '') IS NOT NULL
+         AND TRY_CONVERT(DECIMAL(18,2), actual_worth) IS NULL
+        THEN 1 ELSE 0
+    END) AS InvalidActualWorth
+FROM bronze.dld_transactions;
+go
+SELECT
+    BronzeRowID,
+    actual_worth
+FROM bronze.dld_transactions
+WHERE NULLIF(LTRIM(RTRIM(actual_worth)), '') IS NOT NULL
+  AND TRY_CONVERT(DECIMAL(18,2), actual_worth) IS NULL;
+go
+SELECT TOP 30
+    BronzeRowID,
+    CONCAT('[', actual_worth, ']') AS RawActualWorth,
+    LEN(actual_worth) AS ValueLength,
+    DATALENGTH(actual_worth) AS BytesLength
+FROM bronze.dld_transactions
+WHERE TRY_CONVERT(DECIMAL(18,2), actual_worth) IS NULL
+  AND NULLIF(LTRIM(RTRIM(actual_worth)), '') IS NOT NULL;
+go
+SET NOCOUNT ON;
+SET XACT_ABORT ON;
+
+DECLARE @Columns NVARCHAR(MAX);
+DECLARE @Expressions NVARCHAR(MAX);
+DECLARE @SQL NVARCHAR(MAX);
+
+-- 1. Generate the target column list and conversion expressions
+--    from the actual Silver table definition.
+
+;WITH TargetColumns AS
+(
+    SELECT
+        c.column_id,
+        c.name AS ColumnName,
+        t.name AS TypeName,
+        c.max_length,
+        c.precision,
+        c.scale
+    FROM sys.columns c
+    INNER JOIN sys.types t
+        ON c.user_type_id = t.user_type_id
+    WHERE c.object_id = OBJECT_ID(N'silver.dld_transactions')
+      AND c.is_identity = 0
+      AND c.is_computed = 0
+      AND c.name <> N'LoadDate'
+),
+FormattedColumns AS
+(
+    SELECT
+        column_id,
+        ColumnName,
+        TypeName,
+
+        CASE
+            WHEN TypeName IN (N'decimal', N'numeric')
+                THEN TypeName + N'('
+                     + CAST(precision AS NVARCHAR(10)) + N','
+                     + CAST(scale AS NVARCHAR(10)) + N')'
+
+            WHEN TypeName IN (N'nvarchar', N'nchar')
+                THEN TypeName + N'(' +
+                     CASE WHEN max_length = -1 THEN N'MAX'
+                          ELSE CAST(max_length / 2 AS NVARCHAR(10))
+                     END + N')'
+
+            WHEN TypeName IN (N'varchar', N'char', N'varbinary', N'binary')
+                THEN TypeName + N'(' +
+                     CASE WHEN max_length = -1 THEN N'MAX'
+                          ELSE CAST(max_length AS NVARCHAR(10))
+                     END + N')'
+
+            WHEN TypeName IN (N'datetime2', N'time', N'datetimeoffset')
+                THEN TypeName + N'(' + CAST(scale AS NVARCHAR(10)) + N')'
+
+            ELSE TypeName
+        END AS TargetType
+    FROM TargetColumns
+)
+SELECT
+    @Columns =
+        STRING_AGG(
+            CONVERT(NVARCHAR(MAX), QUOTENAME(ColumnName)),
+            N','
+        ) WITHIN GROUP (ORDER BY column_id),
+
+    @Expressions =
+        STRING_AGG(
+            CONVERT(NVARCHAR(MAX),
+                CASE
+                    WHEN ColumnName = N'SourceBronzeRowID'
+                        THEN N'b.[BronzeRowID]'
+
+                    WHEN ColumnName = N'instance_date'
+                        THEN
+                            N'TRY_CONVERT(' + TargetType +
+                            N', CASE WHEN LOWER(LTRIM(RTRIM(b.[instance_date]))) ' +
+                            N'IN (N'''', N''null'') THEN NULL ' +
+                            N'ELSE LTRIM(RTRIM(b.[instance_date])) END, 105)'
+
+                    WHEN TypeName IN
+                         (N'nvarchar', N'varchar', N'nchar', N'char')
+                        THEN
+                            N'CASE WHEN LOWER(LTRIM(RTRIM(b.' +
+                            QUOTENAME(ColumnName) +
+                            N'))) IN (N'''', N''null'') THEN NULL ' +
+                            N'ELSE LTRIM(RTRIM(b.' +
+                            QUOTENAME(ColumnName) + N')) END'
+
+                    ELSE
+                        N'TRY_CONVERT(' + TargetType +
+                        N', CASE WHEN LOWER(LTRIM(RTRIM(b.' +
+                        QUOTENAME(ColumnName) +
+                        N'))) IN (N'''', N''null'') THEN NULL ' +
+                        N'ELSE LTRIM(RTRIM(b.' +
+                        QUOTENAME(ColumnName) + N')) END)'
+                END
+            ),
+            N','
+        ) WITHIN GROUP (ORDER BY column_id)
+FROM FormattedColumns;
+
+-- 2. Validate generated column lists.
+
+IF @Columns IS NULL OR @Expressions IS NULL
+    THROW 50001, 'Could not generate the Silver column mapping.', 1;
+
+-- 3. Insert records not previously loaded.
+
+SET @SQL = N'
+INSERT INTO silver.dld_transactions
+(
+    ' + @Columns + N'
+)
+SELECT
+    ' + @Expressions + N'
+FROM bronze.dld_transactions AS b
+WHERE NOT EXISTS
+(
+    SELECT 1
+    FROM silver.dld_transactions AS s
+    WHERE s.SourceBronzeRowID = b.BronzeRowID
+);
+
+SELECT @@ROWCOUNT AS InsertedRows;
+';
+
+-- 4. Execute safely inside a transaction.
+
+BEGIN TRY
+    BEGIN TRANSACTION;
+
+    EXEC sys.sp_executesql @SQL;
+
+    COMMIT TRANSACTION;
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0
+        ROLLBACK TRANSACTION;
+
+    THROW;
+END CATCH;
+go
