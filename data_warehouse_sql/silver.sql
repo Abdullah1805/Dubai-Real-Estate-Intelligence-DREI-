@@ -434,3 +434,11 @@ FROM
     HAVING COUNT(*) > 1
 ) AS D;
 go
+SELECT
+    SUM(CASE WHEN procedure_area = 0 THEN 1 ELSE 0 END) AS ZeroProcedureArea,
+    SUM(CASE WHEN actual_worth = 0 THEN 1 ELSE 0 END) AS ZeroActualWorth,
+    SUM(CASE WHEN meter_sale_price = 0 THEN 1 ELSE 0 END) AS ZeroMeterSalePrice,
+    SUM(CASE WHEN rent_value = 0 THEN 1 ELSE 0 END) AS ZeroRentValue,
+    SUM(CASE WHEN meter_rent_price = 0 THEN 1 ELSE 0 END) AS ZeroMeterRentPrice
+FROM silver.dld_transactions;
+go
