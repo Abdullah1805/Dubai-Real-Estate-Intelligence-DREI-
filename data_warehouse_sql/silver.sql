@@ -291,3 +291,21 @@ WHERE s.instance_date IS NULL
    OR s.actual_worth IS NULL
 ORDER BY s.SourceBronzeRowID;
 go
+SELECT
+    trans_group_en,
+    COUNT(*) AS TotalRows,
+
+    SUM(CASE
+        WHEN rent_value IS NULL THEN 1
+        ELSE 0
+    END) AS NullRentValue,
+
+    SUM(CASE
+        WHEN rent_value IS NOT NULL THEN 1
+        ELSE 0
+    END) AS AvailableRentValue
+
+FROM silver.dld_transactions
+GROUP BY trans_group_en
+ORDER BY TotalRows DESC;
+go
