@@ -347,3 +347,51 @@ WHERE s.instance_date IS NULL
 
 ORDER BY s.SourceBronzeRowID;
 go
+DECLARE @SQL NVARCHAR(MAX);
+
+SELECT @SQL =
+    STRING_AGG(
+        CAST(
+            N'
+            SELECT
+                N''' + REPLACE(c.name, '''', '''''') + N''' AS ColumnName,
+                COUNT_BIG(*) AS FailedConversions
+            FROM bronze.dld_transactions b
+            INNER JOIN silver.dld_transactions s
+                ON s.SourceBronzeRowID = b.BronzeRowID
+            WHERE
+                NULLIF(
+                    LOWER(LTRIM(RTRIM(b.' + QUOTENAME(c.name) + N'))),
+                    N''''
+                ) IS NOT NULL
+                AND LOWER(LTRIM(RTRIM(b.' + QUOTENAME(c.name) + N')))
+                    <> N''null''
+                AND s.' + QUOTENAME(c.name) + N' IS NULL
+            HAVING COUNT_BIG(*) > 0
+            '
+        AS NVARCHAR(MAX)),
+        N' UNION ALL '
+    )
+FROM sys.columns c
+INNER JOIN sys.types t
+    ON c.user_type_id = t.user_type_id
+WHERE c.object_id = OBJECT_ID(N'silver.dld_transactions')
+  AND t.name IN (
+      N'int', N'bigint', N'smallint', N'tinyint',
+      N'decimal', N'numeric', N'float', N'real',
+      N'money', N'smallmoney', N'bit'
+  )
+  AND c.name NOT IN (
+      N'SilverID',
+      N'SourceBronzeRowID'
+  );
+
+IF @SQL IS NOT NULL
+BEGIN
+    EXEC sys.sp_executesql @SQL;
+END
+ELSE
+BEGIN
+    SELECT N'No numeric columns found' AS Result;
+END;
+go
