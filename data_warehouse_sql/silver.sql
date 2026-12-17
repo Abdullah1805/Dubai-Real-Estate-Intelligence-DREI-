@@ -456,3 +456,25 @@ FROM silver.dld_transactions
 WHERE meter_sale_price = 0
    OR meter_rent_price = 0;
 go
+
+SELECT
+    COUNT_BIG(*) AS TotalRows,
+
+    COUNT(instance_date) AS ValidDates,
+
+    SUM(CASE
+        WHEN instance_date IS NULL
+        THEN 1 ELSE 0
+    END) AS NullDates,
+
+    MIN(instance_date) AS EarliestDate,
+
+    MAX(instance_date) AS LatestDate,
+
+    SUM(CASE
+        WHEN instance_date > CAST(GETDATE() AS DATE)
+        THEN 1 ELSE 0
+    END) AS FutureDates
+
+FROM silver.dld_transactions;
+go
