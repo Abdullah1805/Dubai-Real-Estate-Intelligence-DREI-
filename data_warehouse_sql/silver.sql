@@ -395,3 +395,28 @@ BEGIN
     SELECT N'No numeric columns found' AS Result;
 END;
 go
+DECLARE @SQL NVARCHAR(MAX);
+
+SELECT @SQL = STRING_AGG(
+    CAST(
+        N'SELECT N''' + REPLACE(c.name, '''', '''''') +
+        N''' AS ColumnName, COUNT_BIG(*) AS EmptyValues
+        FROM silver.dld_transactions
+        WHERE ' + QUOTENAME(c.name) +
+        N' IS NOT NULL
+        AND LTRIM(RTRIM(' + QUOTENAME(c.name) + N')) = N''''
+        HAVING COUNT_BIG(*) > 0'
+        AS NVARCHAR(MAX)
+    ),
+    N' UNION ALL '
+)
+FROM sys.columns c
+INNER JOIN sys.types t
+    ON c.user_type_id = t.user_type_id
+WHERE c.object_id = OBJECT_ID(N'silver.dld_transactions')
+  AND t.name IN (N'varchar', N'nvarchar', N'char', N'nchar')
+  AND c.name NOT IN (N'SourceBronzeRowID');
+
+IF @SQL IS NOT NULL
+    EXEC sys.sp_executesql @SQL;
+go
