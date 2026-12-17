@@ -329,3 +329,21 @@ SELECT
 
 FROM silver.dld_transactions;
 go
+SELECT
+    s.SourceBronzeRowID,
+
+    b.instance_date AS BronzeDate,
+    s.instance_date AS SilverDate,
+
+    b.actual_worth AS BronzeActualWorth,
+    s.actual_worth AS SilverActualWorth
+
+FROM silver.dld_transactions AS s
+INNER JOIN bronze.dld_transactions AS b
+    ON b.BronzeRowID = s.SourceBronzeRowID
+
+WHERE s.instance_date IS NULL
+   OR s.actual_worth IS NULL
+
+ORDER BY s.SourceBronzeRowID;
+go
