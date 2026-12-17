@@ -85,3 +85,6 @@ WITH (
     TABLOCK
 );
 go
+ALTER TABLE bronze.dld_transactions
+ADD BronzeRowID BIGINT IDENTITY(1,1) NOT NULL;
+go
