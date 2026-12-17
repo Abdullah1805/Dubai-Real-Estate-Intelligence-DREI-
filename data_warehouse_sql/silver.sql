@@ -309,3 +309,23 @@ FROM silver.dld_transactions
 GROUP BY trans_group_en
 ORDER BY TotalRows DESC;
 go
+SELECT
+    COUNT(*) AS TotalRows,
+
+    SUM(CASE WHEN procedure_area < 0
+             THEN 1 ELSE 0 END) AS NegativeArea,
+
+    SUM(CASE WHEN actual_worth < 0
+             THEN 1 ELSE 0 END) AS NegativeActualWorth,
+
+    SUM(CASE WHEN meter_sale_price < 0
+             THEN 1 ELSE 0 END) AS NegativeSalePrice,
+
+    SUM(CASE WHEN rent_value < 0
+             THEN 1 ELSE 0 END) AS NegativeRentValue,
+
+    SUM(CASE WHEN meter_rent_price < 0
+             THEN 1 ELSE 0 END) AS NegativeRentPrice
+
+FROM silver.dld_transactions;
+go
