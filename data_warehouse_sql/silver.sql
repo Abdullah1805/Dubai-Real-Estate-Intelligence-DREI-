@@ -1,0 +1,60 @@
+
+IF OBJECT_ID('silver.dld_transactions', 'U') IS NOT NULL
+    DROP TABLE silver.dld_transactions;
+GO
+
+CREATE TABLE silver.dld_transactions
+(
+    SilverID BIGINT IDENTITY(1,1) PRIMARY KEY,
+    SourceBronzeRowID BIGINT NOT NULL UNIQUE,
+
+    transaction_id          NVARCHAR(100),
+    procedure_id            INT,
+    trans_group_id          INT,
+    trans_group_ar          NVARCHAR(100),
+    trans_group_en          NVARCHAR(100),
+    procedure_name_ar       NVARCHAR(100),
+    procedure_name_en       NVARCHAR(100),
+    instance_date           DATE,
+    property_type_id        INT,
+    property_type_ar        NVARCHAR(255),
+    property_type_en        NVARCHAR(255),
+    property_sub_type_id    INT,
+    property_sub_type_ar    NVARCHAR(255),
+    property_sub_type_en    NVARCHAR(255),
+    property_usage_ar       NVARCHAR(255),
+    property_usage_en       NVARCHAR(255),
+    reg_type_id             INT,
+    reg_type_ar             NVARCHAR(255),
+    reg_type_en             NVARCHAR(255),
+    area_id                 INT,
+    area_name_ar            NVARCHAR(255),
+    area_name_en            NVARCHAR(255),
+    building_name_ar        NVARCHAR(500),
+    building_name_en        NVARCHAR(500),
+    project_number          INT,
+    project_name_ar         NVARCHAR(500),
+    project_name_en         NVARCHAR(500),
+    master_project_en       NVARCHAR(500),
+    master_project_ar       NVARCHAR(500),
+    nearest_landmark_ar     NVARCHAR(255),
+    nearest_landmark_en     NVARCHAR(255),
+    nearest_metro_ar        NVARCHAR(255),
+    nearest_metro_en        NVARCHAR(255),
+    nearest_mall_ar         NVARCHAR(255),
+    nearest_mall_en         NVARCHAR(255),
+    rooms_ar                NVARCHAR(100),
+    rooms_en                NVARCHAR(100),
+    has_parking             INT,
+    procedure_area          DECIMAL(18,2),
+    actual_worth            DECIMAL(18,2),
+    meter_sale_price        DECIMAL(18,2),
+    rent_value              DECIMAL(18,2),
+    meter_rent_price        DECIMAL(18,2),
+    no_of_parties_role_1    INT,
+    no_of_parties_role_2    INT,
+    no_of_parties_role_3    INT,
+
+    LoadDate DATETIME2 DEFAULT SYSDATETIME()
+);
+GO
