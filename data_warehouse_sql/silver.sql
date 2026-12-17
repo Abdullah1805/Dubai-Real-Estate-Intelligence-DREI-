@@ -257,4 +257,23 @@ SELECT
     (SELECT COUNT(DISTINCT SourceBronzeRowID)
      FROM silver.dld_transactions) AS UniqueSourceRows;
 go
+SELECT
+    COUNT(*) AS TotalRows,
 
+    SUM(CASE WHEN instance_date IS NULL
+             THEN 1 ELSE 0 END) AS NullDates,
+
+    SUM(CASE WHEN actual_worth IS NULL
+             THEN 1 ELSE 0 END) AS NullActualWorth,
+
+    SUM(CASE WHEN procedure_area IS NULL
+             THEN 1 ELSE 0 END) AS NullProcedureArea,
+
+    SUM(CASE WHEN meter_sale_price IS NULL
+             THEN 1 ELSE 0 END) AS NullMeterSalePrice,
+
+    SUM(CASE WHEN rent_value IS NULL
+             THEN 1 ELSE 0 END) AS NullRentValue
+
+FROM silver.dld_transactions;
+go
