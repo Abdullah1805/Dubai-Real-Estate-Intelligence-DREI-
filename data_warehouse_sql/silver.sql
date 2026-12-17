@@ -485,3 +485,10 @@ FROM silver.dld_transactions
 GROUP BY trans_group_en
 ORDER BY TotalTransactions DESC;
 go
+SELECT
+    procedure_name_en,
+    COUNT(*) AS TotalTransactions
+FROM silver.dld_transactions
+GROUP BY procedure_name_en
+ORDER BY TotalTransactions DESC;
+go
