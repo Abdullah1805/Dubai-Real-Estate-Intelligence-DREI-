@@ -420,3 +420,17 @@ WHERE c.object_id = OBJECT_ID(N'silver.dld_transactions')
 IF @SQL IS NOT NULL
     EXEC sys.sp_executesql @SQL;
 go
+SELECT
+    COUNT(*) AS DuplicateGroups,
+    SUM(DuplicateCount - 1) AS ExtraDuplicateRows
+FROM
+(
+    SELECT
+        transaction_id,
+        COUNT(*) AS DuplicateCount
+    FROM silver.dld_transactions
+    WHERE transaction_id IS NOT NULL
+    GROUP BY transaction_id
+    HAVING COUNT(*) > 1
+) AS D;
+go
