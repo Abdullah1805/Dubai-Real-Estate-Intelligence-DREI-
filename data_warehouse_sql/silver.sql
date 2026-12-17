@@ -247,3 +247,14 @@ BEGIN CATCH
     THROW;
 END CATCH;
 go
+SELECT
+    (SELECT COUNT(*)
+     FROM bronze.dld_transactions) AS BronzeRows,
+
+    (SELECT COUNT(*)
+     FROM silver.dld_transactions) AS SilverRows,
+
+    (SELECT COUNT(DISTINCT SourceBronzeRowID)
+     FROM silver.dld_transactions) AS UniqueSourceRows;
+go
+
