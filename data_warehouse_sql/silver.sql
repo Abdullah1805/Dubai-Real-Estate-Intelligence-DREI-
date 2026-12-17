@@ -478,3 +478,10 @@ SELECT
 
 FROM silver.dld_transactions;
 go
+SELECT
+    trans_group_en,
+    COUNT(*) AS TotalTransactions
+FROM silver.dld_transactions
+GROUP BY trans_group_en
+ORDER BY TotalTransactions DESC;
+go
