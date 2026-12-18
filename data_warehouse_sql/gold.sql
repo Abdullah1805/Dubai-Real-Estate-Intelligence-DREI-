@@ -810,3 +810,321 @@ SELECT
 
 FROM gold.Fact_DLD_Transactions;
 go
+/* ============================================================
+   DREI - Gold Layer
+   Phase 1: Financial & Area Measures Audit
+   Purpose: Understand measure quality by transaction group
+            and procedure before defining Power BI metrics.
+
+   Read-only audit. No tables are created or modified.
+   ============================================================ */
+
+SET NOCOUNT ON;
+
+-- ------------------------------------------------------------
+-- 1. Transaction distribution by group and procedure
+-- ------------------------------------------------------------
+
+PRINT '1. Transaction Distribution';
+
+SELECT
+    tg.TransactionGroupEN,
+    p.ProcedureNameEN,
+    COUNT_BIG(*) AS TransactionCount,
+
+    SUM(CASE WHEN f.ActualWorth IS NOT NULL
+             THEN 1 ELSE 0 END) AS ActualWorthAvailable,
+
+    SUM(CASE WHEN f.ProcedureArea IS NOT NULL
+             THEN 1 ELSE 0 END) AS ProcedureAreaAvailable,
+
+    SUM(CASE WHEN f.MeterSalePrice IS NOT NULL
+             THEN 1 ELSE 0 END) AS MeterSalePriceAvailable,
+
+    SUM(CASE WHEN f.RentValue IS NOT NULL
+             THEN 1 ELSE 0 END) AS RentValueAvailable,
+
+    SUM(CASE WHEN f.MeterRentPrice IS NOT NULL
+             THEN 1 ELSE 0 END) AS MeterRentPriceAvailable
+
+FROM gold.Fact_DLD_Transactions f
+JOIN gold.DimTransactionGroup tg
+    ON f.TransactionGroupKey = tg.TransactionGroupKey
+JOIN gold.DimProcedure p
+    ON f.ProcedureKey = p.ProcedureKey
+
+GROUP BY
+    tg.TransactionGroupEN,
+    p.ProcedureNameEN
+
+ORDER BY
+    tg.TransactionGroupEN,
+    TransactionCount DESC;
+
+
+-- ------------------------------------------------------------
+-- 2. NULL, ZERO and NEGATIVE values by transaction group
+-- ------------------------------------------------------------
+
+PRINT '2. Measure Completeness and Value Checks';
+
+SELECT
+    tg.TransactionGroupEN,
+    COUNT_BIG(*) AS TotalRows,
+
+    SUM(CASE WHEN f.ActualWorth IS NULL
+             THEN 1 ELSE 0 END) AS ActualWorth_Null,
+    SUM(CASE WHEN f.ActualWorth = 0
+             THEN 1 ELSE 0 END) AS ActualWorth_Zero,
+    SUM(CASE WHEN f.ActualWorth < 0
+             THEN 1 ELSE 0 END) AS ActualWorth_Negative,
+
+    SUM(CASE WHEN f.ProcedureArea IS NULL
+             THEN 1 ELSE 0 END) AS ProcedureArea_Null,
+    SUM(CASE WHEN f.ProcedureArea = 0
+             THEN 1 ELSE 0 END) AS ProcedureArea_Zero,
+    SUM(CASE WHEN f.ProcedureArea < 0
+             THEN 1 ELSE 0 END) AS ProcedureArea_Negative,
+
+    SUM(CASE WHEN f.MeterSalePrice IS NULL
+             THEN 1 ELSE 0 END) AS MeterSalePrice_Null,
+    SUM(CASE WHEN f.MeterSalePrice = 0
+             THEN 1 ELSE 0 END) AS MeterSalePrice_Zero,
+    SUM(CASE WHEN f.MeterSalePrice < 0
+             THEN 1 ELSE 0 END) AS MeterSalePrice_Negative,
+
+    SUM(CASE WHEN f.RentValue IS NULL
+             THEN 1 ELSE 0 END) AS RentValue_Null,
+    SUM(CASE WHEN f.RentValue = 0
+             THEN 1 ELSE 0 END) AS RentValue_Zero,
+    SUM(CASE WHEN f.RentValue < 0
+             THEN 1 ELSE 0 END) AS RentValue_Negative,
+
+    SUM(CASE WHEN f.MeterRentPrice IS NULL
+             THEN 1 ELSE 0 END) AS MeterRentPrice_Null,
+    SUM(CASE WHEN f.MeterRentPrice = 0
+             THEN 1 ELSE 0 END) AS MeterRentPrice_Zero,
+    SUM(CASE WHEN f.MeterRentPrice < 0
+             THEN 1 ELSE 0 END) AS MeterRentPrice_Negative
+
+FROM gold.Fact_DLD_Transactions f
+JOIN gold.DimTransactionGroup tg
+    ON f.TransactionGroupKey = tg.TransactionGroupKey
+
+GROUP BY
+    tg.TransactionGroupEN
+
+ORDER BY
+    tg.TransactionGroupEN;
+
+
+-- ------------------------------------------------------------
+-- 3. Distribution statistics by group and procedure
+-- ------------------------------------------------------------
+
+PRINT '3. Measure Distribution Statistics';
+
+SELECT
+    tg.TransactionGroupEN,
+    p.ProcedureNameEN,
+    COUNT_BIG(*) AS TransactionCount,
+
+    MIN(f.ActualWorth) AS ActualWorth_Min,
+    MAX(f.ActualWorth) AS ActualWorth_Max,
+    AVG(CAST(f.ActualWorth AS DECIMAL(28,4)))
+        AS ActualWorth_Avg,
+
+    MIN(f.ProcedureArea) AS ProcedureArea_Min,
+    MAX(f.ProcedureArea) AS ProcedureArea_Max,
+    AVG(CAST(f.ProcedureArea AS DECIMAL(28,4)))
+        AS ProcedureArea_Avg,
+
+    MIN(f.MeterSalePrice) AS MeterSalePrice_Min,
+    MAX(f.MeterSalePrice) AS MeterSalePrice_Max,
+    AVG(CAST(f.MeterSalePrice AS DECIMAL(28,4)))
+        AS MeterSalePrice_Avg,
+
+    MIN(f.RentValue) AS RentValue_Min,
+    MAX(f.RentValue) AS RentValue_Max,
+    AVG(CAST(f.RentValue AS DECIMAL(28,4)))
+        AS RentValue_Avg,
+
+    MIN(f.MeterRentPrice) AS MeterRentPrice_Min,
+    MAX(f.MeterRentPrice) AS MeterRentPrice_Max,
+    AVG(CAST(f.MeterRentPrice AS DECIMAL(28,4)))
+        AS MeterRentPrice_Avg
+
+FROM gold.Fact_DLD_Transactions f
+JOIN gold.DimTransactionGroup tg
+    ON f.TransactionGroupKey = tg.TransactionGroupKey
+JOIN gold.DimProcedure p
+    ON f.ProcedureKey = p.ProcedureKey
+
+GROUP BY
+    tg.TransactionGroupEN,
+    p.ProcedureNameEN
+
+ORDER BY
+    tg.TransactionGroupEN,
+    TransactionCount DESC;
+
+
+-- ------------------------------------------------------------
+-- 4. Median values by transaction group
+-- Median is less sensitive to extreme values than average.
+-- ------------------------------------------------------------
+
+PRINT '4. Median Statistics';
+
+SELECT DISTINCT
+    tg.TransactionGroupEN,
+
+    PERCENTILE_CONT(0.5)
+        WITHIN GROUP (ORDER BY f.ActualWorth)
+        OVER (PARTITION BY tg.TransactionGroupEN)
+        AS ActualWorth_Median,
+
+    PERCENTILE_CONT(0.5)
+        WITHIN GROUP (ORDER BY f.ProcedureArea)
+        OVER (PARTITION BY tg.TransactionGroupEN)
+        AS ProcedureArea_Median,
+
+    PERCENTILE_CONT(0.5)
+        WITHIN GROUP (ORDER BY f.MeterSalePrice)
+        OVER (PARTITION BY tg.TransactionGroupEN)
+        AS MeterSalePrice_Median,
+
+    PERCENTILE_CONT(0.5)
+        WITHIN GROUP (ORDER BY f.RentValue)
+        OVER (PARTITION BY tg.TransactionGroupEN)
+        AS RentValue_Median,
+
+    PERCENTILE_CONT(0.5)
+        WITHIN GROUP (ORDER BY f.MeterRentPrice)
+        OVER (PARTITION BY tg.TransactionGroupEN)
+        AS MeterRentPrice_Median
+
+FROM gold.Fact_DLD_Transactions f
+JOIN gold.DimTransactionGroup tg
+    ON f.TransactionGroupKey = tg.TransactionGroupKey
+
+ORDER BY
+    tg.TransactionGroupEN;
+
+
+-- ------------------------------------------------------------
+-- 5. Cross-check sale price per sqm against actual worth/area
+-- Diagnostic only. Does not assume these fields are equivalent.
+-- ------------------------------------------------------------
+
+PRINT '5. Sale Price Consistency Check';
+
+SELECT
+    tg.TransactionGroupEN,
+    p.ProcedureNameEN,
+
+    COUNT_BIG(*) AS EligibleRows,
+
+    AVG(CAST(f.MeterSalePrice AS DECIMAL(28,4)))
+        AS RecordedMeterSalePrice_Avg,
+
+    AVG(
+        CAST(
+            f.ActualWorth / NULLIF(f.ProcedureArea, 0)
+            AS DECIMAL(28,4)
+        )
+    ) AS CalculatedWorthPerArea_Avg,
+
+    MIN(f.MeterSalePrice) AS RecordedPrice_Min,
+    MAX(f.MeterSalePrice) AS RecordedPrice_Max
+
+FROM gold.Fact_DLD_Transactions f
+JOIN gold.DimTransactionGroup tg
+    ON f.TransactionGroupKey = tg.TransactionGroupKey
+JOIN gold.DimProcedure p
+    ON f.ProcedureKey = p.ProcedureKey
+
+WHERE
+    f.MeterSalePrice IS NOT NULL
+    AND f.ActualWorth IS NOT NULL
+    AND f.ProcedureArea > 0
+
+GROUP BY
+    tg.TransactionGroupEN,
+    p.ProcedureNameEN
+
+ORDER BY
+    tg.TransactionGroupEN,
+    EligibleRows DESC;
+
+
+-- ------------------------------------------------------------
+-- 6. Top extreme values for investigation
+-- Not automatically classified as errors.
+-- ------------------------------------------------------------
+
+PRINT '6. Largest Recorded Values';
+
+SELECT TOP (30)
+    f.TransactionID,
+    d.FullDate,
+    tg.TransactionGroupEN,
+    p.ProcedureNameEN,
+    a.AreaNameEN,
+    pt.PropertyTypeEN,
+    pt.PropertySubTypeEN,
+    f.ActualWorth,
+    f.ProcedureArea,
+    f.MeterSalePrice,
+    f.RentValue,
+    f.MeterRentPrice
+
+FROM gold.Fact_DLD_Transactions f
+JOIN gold.DimDate d
+    ON f.DateKey = d.DateKey
+JOIN gold.DimTransactionGroup tg
+    ON f.TransactionGroupKey = tg.TransactionGroupKey
+JOIN gold.DimProcedure p
+    ON f.ProcedureKey = p.ProcedureKey
+JOIN gold.DimArea a
+    ON f.AreaKey = a.AreaKey
+JOIN gold.DimPropertyType pt
+    ON f.PropertyTypeKey = pt.PropertyTypeKey
+
+ORDER BY
+    f.ActualWorth DESC;
+
+
+-- ------------------------------------------------------------
+-- 7. Largest recorded areas
+-- ------------------------------------------------------------
+
+PRINT '7. Largest Recorded Areas';
+
+SELECT TOP (30)
+    f.TransactionID,
+    d.FullDate,
+    tg.TransactionGroupEN,
+    p.ProcedureNameEN,
+    a.AreaNameEN,
+    pt.PropertyTypeEN,
+    pt.PropertySubTypeEN,
+    f.ProcedureArea,
+    f.ActualWorth,
+    f.MeterSalePrice
+
+FROM gold.Fact_DLD_Transactions f
+JOIN gold.DimDate d
+    ON f.DateKey = d.DateKey
+JOIN gold.DimTransactionGroup tg
+    ON f.TransactionGroupKey = tg.TransactionGroupKey
+JOIN gold.DimProcedure p
+    ON f.ProcedureKey = p.ProcedureKey
+JOIN gold.DimArea a
+    ON f.AreaKey = a.AreaKey
+JOIN gold.DimPropertyType pt
+    ON f.PropertyTypeKey = pt.PropertyTypeKey
+
+ORDER BY
+    f.ProcedureArea DESC;
+go
