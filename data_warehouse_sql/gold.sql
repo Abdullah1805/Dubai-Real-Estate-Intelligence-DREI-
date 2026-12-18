@@ -1549,3 +1549,365 @@ GROUP BY d.MasterProjectKey
 
 ORDER BY DimensionName;
 go
+/* ============================================================
+   DUBAI REAL ESTATE INTELLIGENCE
+   GOLD LAYER - ANALYTICS READINESS METADATA
+   ============================================================ */
+
+
+/* ============================================================
+   1. CREATE PROCEDURE ANALYTICS MAPPING
+   ============================================================ */
+
+IF OBJECT_ID('gold.ProcedureAnalyticsMapping', 'U') IS NULL
+BEGIN
+    CREATE TABLE gold.ProcedureAnalyticsMapping
+    (
+        ProcedureKey INT NOT NULL,
+
+        IsSalesMetricEligible BIT NULL,
+        IsRentalRelated BIT NULL,
+        MarketStage NVARCHAR(30) NULL,
+        IsCoreTransactionCountEligible BIT NULL,
+
+        ClassificationStatus NVARCHAR(30) NOT NULL
+            CONSTRAINT DF_ProcedureAnalyticsMapping_Status
+            DEFAULT ('Pending'),
+
+        BusinessDefinition NVARCHAR(1000) NULL,
+        ReviewNotes NVARCHAR(1000) NULL,
+        ReviewedAt DATETIME2 NULL,
+
+        CONSTRAINT PK_ProcedureAnalyticsMapping
+            PRIMARY KEY (ProcedureKey),
+
+        CONSTRAINT FK_ProcedureAnalyticsMapping_DimProcedure
+            FOREIGN KEY (ProcedureKey)
+            REFERENCES gold.DimProcedure (ProcedureKey),
+
+        CONSTRAINT CK_ProcedureAnalyticsMapping_MarketStage
+            CHECK
+            (
+                MarketStage IS NULL
+                OR MarketStage IN
+                (
+                    'Off-Plan',
+                    'Ready',
+                    'Other',
+                    'Unknown'
+                )
+            ),
+
+        CONSTRAINT CK_ProcedureAnalyticsMapping_Status
+            CHECK
+            (
+                ClassificationStatus IN
+                (
+                    'Pending',
+                    'Reviewed',
+                    'Needs Research'
+                )
+            )
+    );
+END;
+
+
+/* ============================================================
+   2. INSERT ALL PROCEDURES INTO THE MAPPING TABLE
+   ============================================================ */
+
+INSERT INTO gold.ProcedureAnalyticsMapping
+(
+    ProcedureKey
+)
+SELECT
+    p.ProcedureKey
+FROM gold.DimProcedure p
+WHERE NOT EXISTS
+(
+    SELECT 1
+    FROM gold.ProcedureAnalyticsMapping m
+    WHERE m.ProcedureKey = p.ProcedureKey
+);
+
+
+/* ============================================================
+   3. CREATE METRIC DICTIONARY
+   ============================================================ */
+
+IF OBJECT_ID('gold.MetricDictionary', 'U') IS NULL
+BEGIN
+    CREATE TABLE gold.MetricDictionary
+    (
+        MetricID NVARCHAR(100) NOT NULL,
+        MetricName NVARCHAR(255) NOT NULL,
+        MetricCategory NVARCHAR(100) NOT NULL,
+        BusinessDefinition NVARCHAR(1000) NOT NULL,
+        CalculationLogic NVARCHAR(1000) NOT NULL,
+        RequiredData NVARCHAR(1000) NOT NULL,
+        ImplementationLayer NVARCHAR(100) NOT NULL,
+        AvailabilityStatus NVARCHAR(50) NOT NULL,
+        BusinessCaveats NVARCHAR(1000) NOT NULL,
+
+        CONSTRAINT PK_MetricDictionary
+            PRIMARY KEY (MetricID)
+    );
+END;
+
+
+/* ============================================================
+   4. INSERT METRICS
+   Every row contains exactly 10 values.
+   ============================================================ */
+
+INSERT INTO gold.MetricDictionary
+(
+    MetricID,
+    MetricName,
+    MetricCategory,
+    BusinessDefinition,
+    CalculationLogic,
+    RequiredData,
+    ImplementationLayer,
+    AvailabilityStatus,
+    BusinessCaveats
+)
+SELECT
+    v.MetricID,
+    v.MetricName,
+    v.MetricCategory,
+    v.BusinessDefinition,
+    v.CalculationLogic,
+    v.RequiredData,
+    v.ImplementationLayer,
+    v.AvailabilityStatus,
+    v.BusinessCaveats
+FROM
+(
+    VALUES
+
+    (
+        'Sales_Transaction_Count',
+        N'Sales Transaction Count',
+        'Sales',
+        N'Number of eligible sales transactions recorded during the selected period.',
+        N'COUNTROWS of eligible sales transactions.',
+        N'Fact transactions + Procedure classification',
+        'Power BI Measure',
+        'Requires Classification',
+        N'Not every procedure in the Sales transaction group necessarily represents a completed property sale.'
+    ),
+
+    (
+        'Sales_Total_Value',
+        N'Total Sales Value',
+        'Sales',
+        N'Total monetary value of eligible sales transactions.',
+        N'SUM of ActualWorth for eligible sales procedures.',
+        N'ActualWorth + Procedure classification',
+        'Power BI Measure',
+        'Requires Classification',
+        N'ActualWorth must be evaluated by procedure. Missing values must not be treated as zero.'
+    ),
+
+    (
+        'Weighted_Price_Per_SqFt',
+        N'Weighted Price Per SqFt',
+        'Pricing',
+        N'Weighted average transaction price per square foot.',
+        N'SUM(ActualWorth) / (SUM(ProcedureArea) * 10.7639).',
+        N'ActualWorth + ProcedureArea + Procedure classification',
+        'Power BI Measure',
+        'Requires Classification',
+        N'Use eligible procedures only. ProcedureArea must have a validated business meaning for the selected transactions.'
+    ),
+
+    (
+        'Median_Price_Per_SqFt',
+        N'Median Price Per SqFt',
+        'Pricing',
+        N'Median transaction price per square foot.',
+        N'MEDIANX over eligible transactions using ActualWorth and ProcedureArea.',
+        N'ActualWorth + ProcedureArea + Procedure classification',
+        'Power BI Measure',
+        'Requires Classification',
+        N'Median is less sensitive to extreme values than the weighted average, but still requires valid transaction eligibility.'
+    ),
+
+    (
+        'Sales_YoY_Growth',
+        N'Sales Value YoY Growth',
+        'Growth',
+        N'Year-over-year percentage change in eligible sales value.',
+        N'(Current Year Sales Value / Previous Year Sales Value) - 1.',
+        N'Sales Value + DimDate',
+        'Power BI Measure',
+        'Requires Classification',
+        N'Compare equivalent periods and handle missing or zero prior-year values.'
+    ),
+
+    (
+        'Sales_QoQ_Growth',
+        N'Sales Value QoQ Growth',
+        'Growth',
+        N'Quarter-over-quarter percentage change in eligible sales value.',
+        N'(Current Quarter Sales Value / Previous Quarter Sales Value) - 1.',
+        N'Sales Value + DimDate',
+        'Power BI Measure',
+        'Requires Classification',
+        N'Compare equivalent calendar quarters and account for seasonal effects.'
+    ),
+
+    (
+        'Transaction_YoY_Growth',
+        N'Transaction Count YoY Growth',
+        'Growth',
+        N'Year-over-year percentage change in eligible transaction count.',
+        N'(Current Year Count / Previous Year Count) - 1.',
+        N'Transaction Count + DimDate',
+        'Power BI Measure',
+        'Requires Classification',
+        N'Only consistently classified transaction types should be included.'
+    ),
+
+    (
+        'Monthly_Transaction_Activity',
+        N'Monthly Transaction Activity',
+        'Market Activity',
+        N'Monthly count of eligible property transactions.',
+        N'COUNT of eligible transactions grouped by month.',
+        N'Fact transactions + DimDate + Procedure classification',
+        'Power BI Measure',
+        'Requires Classification',
+        N'Transaction activity measures recorded activity, not actual market liquidity.'
+    ),
+
+    (
+        'OffPlan_Ready_Share',
+        N'Off-Plan vs Ready Share',
+        'Market Segmentation',
+        N'Distribution of eligible transactions between Off-Plan and Ready properties.',
+        N'Category transaction count / Total classified transaction count * 100.',
+        N'Procedure classification + Verified Market Stage',
+        'Power BI Measure',
+        'Future',
+        N'Procedure names alone may not reliably identify whether a property is Off-Plan or Ready.'
+    ),
+
+    (
+        'Gross_Rental_Yield',
+        N'Gross Rental Yield',
+        'Rental',
+        N'Annual rental income relative to property purchase value.',
+        N'Annual Rent / Purchase Price * 100.',
+        N'Ejari rental contracts + Eligible sales data',
+        'Power BI Measure',
+        'Future',
+        N'Current RentValue and MeterRentPrice fields do not provide complete annual rental market coverage.'
+    ),
+
+    (
+        'Rental_Price_Growth',
+        N'Rental Price Growth',
+        'Rental',
+        N'Percentage change in rental prices over time.',
+        N'(Current Period Rental Price / Previous Period Rental Price) - 1.',
+        N'Ejari rental contracts + DimDate + DimArea',
+        'Power BI Measure',
+        'Future',
+        N'Requires a reliable rental dataset and consistent property and area comparisons.'
+    ),
+
+    (
+        'Developer_Market_Share',
+        N'Developer Market Share',
+        'Developer',
+        N'Share of transaction count or value attributable to a verified developer.',
+        N'Developer Sales / Total Eligible Sales * 100.',
+        N'Verified Developer Project Mapping',
+        'Power BI Measure',
+        'Future',
+        N'Requires a reliable relationship between projects and developers.'
+    ),
+
+    (
+        'Market_Liquidity',
+        N'Market Liquidity',
+        'Liquidity',
+        N'Measure of property inventory turnover and the ease of resale.',
+        N'Requires inventory data and a defined turnover or holding-period methodology.',
+        N'Transactions + Property Inventory + Holding Period',
+        'Future Analytical Model',
+        'Future',
+        N'Transaction count alone is insufficient to measure actual market liquidity.'
+    )
+
+) AS v
+(
+    MetricID,
+    MetricName,
+    MetricCategory,
+    BusinessDefinition,
+    CalculationLogic,
+    RequiredData,
+    ImplementationLayer,
+    AvailabilityStatus,
+    BusinessCaveats
+)
+WHERE NOT EXISTS
+(
+    SELECT 1
+    FROM gold.MetricDictionary d
+    WHERE d.MetricID = v.MetricID
+);
+
+
+/* ============================================================
+   5. DISPLAY PROCEDURE MAPPING
+   ============================================================ */
+
+SELECT
+    p.ProcedureKey,
+    p.ProcedureID,
+    p.ProcedureNameEN,
+    p.ProcedureNameAR,
+    m.IsSalesMetricEligible,
+    m.IsRentalRelated,
+    m.MarketStage,
+    m.IsCoreTransactionCountEligible,
+    m.ClassificationStatus,
+    m.BusinessDefinition,
+    m.ReviewNotes
+FROM gold.DimProcedure p
+LEFT JOIN gold.ProcedureAnalyticsMapping m
+    ON p.ProcedureKey = m.ProcedureKey
+ORDER BY
+    p.ProcedureNameEN;
+
+
+/* ============================================================
+   6. DISPLAY METRIC DICTIONARY
+   ============================================================ */
+
+SELECT
+    MetricID,
+    MetricName,
+    MetricCategory,
+    BusinessDefinition,
+    CalculationLogic,
+    RequiredData,
+    ImplementationLayer,
+    AvailabilityStatus,
+    BusinessCaveats
+FROM gold.MetricDictionary
+ORDER BY
+    MetricCategory,
+    MetricName;
+
+
+/* ============================================================
+   7. COMPLETION MESSAGE
+   ============================================================ */
+
+PRINT 'Gold analytics metadata setup completed successfully.';
+go
