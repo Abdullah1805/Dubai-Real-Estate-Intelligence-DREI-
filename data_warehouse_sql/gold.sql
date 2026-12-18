@@ -1128,3 +1128,424 @@ JOIN gold.DimPropertyType pt
 ORDER BY
     f.ProcedureArea DESC;
 go
+SET NOCOUNT ON;
+
+PRINT '================================================';
+PRINT '1. GOLD TABLE ROW COUNTS';
+PRINT '================================================';
+
+SELECT 'Fact_DLD_Transactions' AS TableName,
+       COUNT_BIG(*) AS RowsCount
+FROM gold.Fact_DLD_Transactions
+
+UNION ALL
+SELECT 'DimDate', COUNT_BIG(*) FROM gold.DimDate
+
+UNION ALL
+SELECT 'DimTransactionGroup', COUNT_BIG(*) FROM gold.DimTransactionGroup
+
+UNION ALL
+SELECT 'DimProcedure', COUNT_BIG(*) FROM gold.DimProcedure
+
+UNION ALL
+SELECT 'DimArea', COUNT_BIG(*) FROM gold.DimArea
+
+UNION ALL
+SELECT 'DimPropertyType', COUNT_BIG(*) FROM gold.DimPropertyType
+
+UNION ALL
+SELECT 'DimProject', COUNT_BIG(*) FROM gold.DimProject
+
+UNION ALL
+SELECT 'DimMasterProject', COUNT_BIG(*) FROM gold.DimMasterProject;
+
+
+PRINT '================================================';
+PRINT '2. FOREIGN KEY STATUS';
+PRINT '================================================';
+
+SELECT
+    fk.name AS ForeignKeyName,
+    OBJECT_SCHEMA_NAME(fk.parent_object_id) AS ChildSchema,
+    OBJECT_NAME(fk.parent_object_id) AS ChildTable,
+    COL_NAME(fkc.parent_object_id, fkc.parent_column_id) AS ChildColumn,
+    OBJECT_SCHEMA_NAME(fk.referenced_object_id) AS ParentSchema,
+    OBJECT_NAME(fk.referenced_object_id) AS ParentTable,
+    COL_NAME(fkc.referenced_object_id, fkc.referenced_column_id) AS ParentColumn,
+    fk.is_disabled AS IsDisabled,
+    fk.is_not_trusted AS IsNotTrusted
+FROM sys.foreign_keys fk
+INNER JOIN sys.foreign_key_columns fkc
+    ON fk.object_id = fkc.constraint_object_id
+WHERE OBJECT_SCHEMA_NAME(fk.parent_object_id) = 'gold'
+ORDER BY ChildTable, ForeignKeyName;
+
+
+PRINT '================================================';
+PRINT '3. FACT FOREIGN KEY ORPHAN CHECK';
+PRINT '================================================';
+
+SELECT
+    'DimDate' AS DimensionName,
+    COUNT_BIG(*) AS OrphanRows
+FROM gold.Fact_DLD_Transactions f
+LEFT JOIN gold.DimDate d
+    ON f.DateKey = d.DateKey
+WHERE d.DateKey IS NULL
+
+UNION ALL
+
+SELECT
+    'DimTransactionGroup',
+    COUNT_BIG(*)
+FROM gold.Fact_DLD_Transactions f
+LEFT JOIN gold.DimTransactionGroup d
+    ON f.TransactionGroupKey = d.TransactionGroupKey
+WHERE d.TransactionGroupKey IS NULL
+
+UNION ALL
+
+SELECT
+    'DimProcedure',
+    COUNT_BIG(*)
+FROM gold.Fact_DLD_Transactions f
+LEFT JOIN gold.DimProcedure d
+    ON f.ProcedureKey = d.ProcedureKey
+WHERE d.ProcedureKey IS NULL
+
+UNION ALL
+
+SELECT
+    'DimArea',
+    COUNT_BIG(*)
+FROM gold.Fact_DLD_Transactions f
+LEFT JOIN gold.DimArea d
+    ON f.AreaKey = d.AreaKey
+WHERE d.AreaKey IS NULL
+
+UNION ALL
+
+SELECT
+    'DimPropertyType',
+    COUNT_BIG(*)
+FROM gold.Fact_DLD_Transactions f
+LEFT JOIN gold.DimPropertyType d
+    ON f.PropertyTypeKey = d.PropertyTypeKey
+WHERE d.PropertyTypeKey IS NULL
+
+UNION ALL
+
+SELECT
+    'DimProject',
+    COUNT_BIG(*)
+FROM gold.Fact_DLD_Transactions f
+LEFT JOIN gold.DimProject d
+    ON f.ProjectKey = d.ProjectKey
+WHERE d.ProjectKey IS NULL
+
+UNION ALL
+
+SELECT
+    'DimMasterProject',
+    COUNT_BIG(*)
+FROM gold.Fact_DLD_Transactions f
+LEFT JOIN gold.DimMasterProject d
+    ON f.MasterProjectKey = d.MasterProjectKey
+WHERE d.MasterProjectKey IS NULL;
+
+
+PRINT '================================================';
+PRINT '4. NATURAL KEY DUPLICATE CHECK';
+PRINT '================================================';
+
+-- Transaction Group
+SELECT
+    'DimTransactionGroup' AS DimensionName,
+    COUNT_BIG(*) AS DuplicateGroups
+FROM (
+    SELECT TransactionGroupID
+    FROM gold.DimTransactionGroup
+    WHERE TransactionGroupID IS NOT NULL
+    GROUP BY TransactionGroupID
+    HAVING COUNT_BIG(*) > 1
+) x
+
+UNION ALL
+
+-- Procedure
+SELECT
+    'DimProcedure',
+    COUNT_BIG(*)
+FROM (
+    SELECT ProcedureID
+    FROM gold.DimProcedure
+    WHERE ProcedureID IS NOT NULL
+    GROUP BY ProcedureID
+    HAVING COUNT_BIG(*) > 1
+) x
+
+UNION ALL
+
+-- Area
+SELECT
+    'DimArea',
+    COUNT_BIG(*)
+FROM (
+    SELECT AreaID
+    FROM gold.DimArea
+    WHERE AreaID IS NOT NULL
+    GROUP BY AreaID
+    HAVING COUNT_BIG(*) > 1
+) x
+
+UNION ALL
+
+-- Project
+SELECT
+    'DimProject',
+    COUNT_BIG(*)
+FROM (
+    SELECT ProjectNumber
+    FROM gold.DimProject
+    WHERE ProjectNumber IS NOT NULL
+    GROUP BY ProjectNumber
+    HAVING COUNT_BIG(*) > 1
+) x
+
+UNION ALL
+
+-- Master Project
+SELECT
+    'DimMasterProject',
+    COUNT_BIG(*)
+FROM (
+    SELECT MasterProjectAR, MasterProjectEN
+    FROM gold.DimMasterProject
+    WHERE MasterProjectAR IS NOT NULL
+       OR MasterProjectEN IS NOT NULL
+    GROUP BY MasterProjectAR, MasterProjectEN
+    HAVING COUNT_BIG(*) > 1
+) x;
+
+
+PRINT '================================================';
+PRINT '5. PROPERTY TYPE COMPOSITE KEY CHECK';
+PRINT '================================================';
+
+SELECT
+    PropertyTypeID,
+    PropertySubTypeID,
+    COUNT_BIG(*) AS DuplicateCount
+FROM gold.DimPropertyType
+WHERE PropertyTypeID IS NOT NULL
+GROUP BY PropertyTypeID, PropertySubTypeID
+HAVING COUNT_BIG(*) > 1;
+
+
+PRINT '================================================';
+PRINT '6. DATE DIMENSION VALIDATION';
+PRINT '================================================';
+
+SELECT
+    MIN(d.FullDate) AS FirstFactDate,
+    MAX(d.FullDate) AS LastFactDate,
+    COUNT_BIG(*) AS MatchedFactRows,
+    SUM(CASE WHEN f.DateKey = -1 THEN 1 ELSE 0 END) AS UnknownDateRows,
+    SUM(CASE WHEN d.FullDate IS NULL THEN 1 ELSE 0 END) AS NullDateMembers
+FROM gold.Fact_DLD_Transactions f
+INNER JOIN gold.DimDate d
+    ON f.DateKey = d.DateKey;
+
+
+PRINT '================================================';
+PRINT '7. UNKNOWN MEMBER USAGE';
+PRINT '================================================';
+
+SELECT
+    SUM(CASE WHEN DateKey = -1 THEN 1 ELSE 0 END) AS UnknownDates,
+    SUM(CASE WHEN TransactionGroupKey = -1 THEN 1 ELSE 0 END) AS UnknownTransactionGroups,
+    SUM(CASE WHEN ProcedureKey = -1 THEN 1 ELSE 0 END) AS UnknownProcedures,
+    SUM(CASE WHEN AreaKey = -1 THEN 1 ELSE 0 END) AS UnknownAreas,
+    SUM(CASE WHEN PropertyTypeKey = -1 THEN 1 ELSE 0 END) AS UnknownPropertyTypes,
+    SUM(CASE WHEN ProjectKey = -1 THEN 1 ELSE 0 END) AS UnknownProjects,
+    SUM(CASE WHEN MasterProjectKey = -1 THEN 1 ELSE 0 END) AS UnknownMasterProjects
+FROM gold.Fact_DLD_Transactions;
+
+
+PRINT '================================================';
+PRINT '8. FACT ROW IDENTITY CHECK';
+PRINT '================================================';
+
+SELECT
+    COUNT_BIG(*) AS TotalRows,
+    COUNT_BIG(DISTINCT SourceBronzeRowID) AS DistinctSourceRows,
+    SUM(CASE WHEN SourceBronzeRowID IS NULL THEN 1 ELSE 0 END) AS NullSourceRows,
+    COUNT_BIG(*) - COUNT_BIG(DISTINCT SourceBronzeRowID) AS RepeatedSourceRows
+FROM gold.Fact_DLD_Transactions;
+
+
+PRINT '================================================';
+PRINT '9. DIMENSION SURROGATE KEY VALIDATION';
+PRINT '================================================';
+
+SELECT
+    'DimDate' AS DimensionName,
+    COUNT_BIG(*) AS DuplicateSurrogateKeys
+FROM (
+    SELECT DateKey
+    FROM gold.DimDate
+    GROUP BY DateKey
+    HAVING COUNT_BIG(*) > 1
+) x
+
+UNION ALL
+
+SELECT 'DimTransactionGroup', COUNT_BIG(*)
+FROM (
+    SELECT TransactionGroupKey
+    FROM gold.DimTransactionGroup
+    GROUP BY TransactionGroupKey
+    HAVING COUNT_BIG(*) > 1
+) x
+
+UNION ALL
+
+SELECT 'DimProcedure', COUNT_BIG(*)
+FROM (
+    SELECT ProcedureKey
+    FROM gold.DimProcedure
+    GROUP BY ProcedureKey
+    HAVING COUNT_BIG(*) > 1
+) x
+
+UNION ALL
+
+SELECT 'DimArea', COUNT_BIG(*)
+FROM (
+    SELECT AreaKey
+    FROM gold.DimArea
+    GROUP BY AreaKey
+    HAVING COUNT_BIG(*) > 1
+) x
+
+UNION ALL
+
+SELECT 'DimPropertyType', COUNT_BIG(*)
+FROM (
+    SELECT PropertyTypeKey
+    FROM gold.DimPropertyType
+    GROUP BY PropertyTypeKey
+    HAVING COUNT_BIG(*) > 1
+) x
+
+UNION ALL
+
+SELECT 'DimProject', COUNT_BIG(*)
+FROM (
+    SELECT ProjectKey
+    FROM gold.DimProject
+    GROUP BY ProjectKey
+    HAVING COUNT_BIG(*) > 1
+) x
+
+UNION ALL
+
+SELECT 'DimMasterProject', COUNT_BIG(*)
+FROM (
+    SELECT MasterProjectKey
+    FROM gold.DimMasterProject
+    GROUP BY MasterProjectKey
+    HAVING COUNT_BIG(*) > 1
+) x;
+
+PRINT '================================================';
+PRINT 'GOLD VALIDATION COMPLETED';
+PRINT '================================================';
+go
+SET NOCOUNT ON;
+
+SELECT
+    'DimDate' AS DimensionName,
+    d.DateKey AS UnknownMemberKey,
+    COUNT_BIG(f.TransactionFactKey) AS FactRows
+FROM gold.DimDate d
+LEFT JOIN gold.Fact_DLD_Transactions f
+    ON f.DateKey = d.DateKey
+WHERE d.FullDate IS NULL
+GROUP BY d.DateKey
+
+UNION ALL
+
+SELECT
+    'DimTransactionGroup',
+    d.TransactionGroupKey,
+    COUNT_BIG(f.TransactionFactKey)
+FROM gold.DimTransactionGroup d
+LEFT JOIN gold.Fact_DLD_Transactions f
+    ON f.TransactionGroupKey = d.TransactionGroupKey
+WHERE d.TransactionGroupID IS NULL
+GROUP BY d.TransactionGroupKey
+
+UNION ALL
+
+SELECT
+    'DimProcedure',
+    d.ProcedureKey,
+    COUNT_BIG(f.TransactionFactKey)
+FROM gold.DimProcedure d
+LEFT JOIN gold.Fact_DLD_Transactions f
+    ON f.ProcedureKey = d.ProcedureKey
+WHERE d.ProcedureID IS NULL
+GROUP BY d.ProcedureKey
+
+UNION ALL
+
+SELECT
+    'DimArea',
+    d.AreaKey,
+    COUNT_BIG(f.TransactionFactKey)
+FROM gold.DimArea d
+LEFT JOIN gold.Fact_DLD_Transactions f
+    ON f.AreaKey = d.AreaKey
+WHERE d.AreaID IS NULL
+GROUP BY d.AreaKey
+
+UNION ALL
+
+SELECT
+    'DimPropertyType',
+    d.PropertyTypeKey,
+    COUNT_BIG(f.TransactionFactKey)
+FROM gold.DimPropertyType d
+LEFT JOIN gold.Fact_DLD_Transactions f
+    ON f.PropertyTypeKey = d.PropertyTypeKey
+WHERE d.PropertyTypeID IS NULL
+GROUP BY d.PropertyTypeKey
+
+UNION ALL
+
+SELECT
+    'DimProject',
+    d.ProjectKey,
+    COUNT_BIG(f.TransactionFactKey)
+FROM gold.DimProject d
+LEFT JOIN gold.Fact_DLD_Transactions f
+    ON f.ProjectKey = d.ProjectKey
+WHERE d.ProjectNumber IS NULL
+GROUP BY d.ProjectKey
+
+UNION ALL
+
+SELECT
+    'DimMasterProject',
+    d.MasterProjectKey,
+    COUNT_BIG(f.TransactionFactKey)
+FROM gold.DimMasterProject d
+LEFT JOIN gold.Fact_DLD_Transactions f
+    ON f.MasterProjectKey = d.MasterProjectKey
+WHERE d.MasterProjectAR IS NULL
+  AND d.MasterProjectEN IS NULL
+GROUP BY d.MasterProjectKey
+
+ORDER BY DimensionName;
+go
