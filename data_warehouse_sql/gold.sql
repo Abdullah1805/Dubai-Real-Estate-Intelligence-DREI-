@@ -1911,3 +1911,76 @@ ORDER BY
 
 PRINT 'Gold analytics metadata setup completed successfully.';
 go
+/* ============================================================
+   INITIAL PROCEDURE ANALYTICS CLASSIFICATION
+   ============================================================ */
+
+-- Clear sales procedures
+UPDATE m
+SET
+    m.IsSalesMetricEligible = 1,
+    m.IsCoreTransactionCountEligible = 1,
+    m.IsRentalRelated = 0,
+    m.ClassificationStatus = 'Reviewed',
+    m.BusinessDefinition = N'Identified as a direct sale-related transaction.',
+    m.ReviewNotes = N'Initial classification based on the procedure name. Market stage remains unclassified.',
+    m.ReviewedAt = SYSDATETIME()
+FROM gold.ProcedureAnalyticsMapping m
+INNER JOIN gold.DimProcedure p
+    ON p.ProcedureKey = m.ProcedureKey
+WHERE p.ProcedureID IN (11, 41, 460, 4);
+
+
+-- Rental-related procedures
+UPDATE m
+SET
+    m.IsRentalRelated = 1,
+    m.ClassificationStatus = 'Reviewed',
+    m.BusinessDefinition = N'Related to lease-to-own, lease finance, or lease development procedures.',
+    m.ReviewNotes = N'Rental-related classification does not imply a standard rental contract or annual rental income.',
+    m.ReviewedAt = SYSDATETIME()
+FROM gold.ProcedureAnalyticsMapping m
+INNER JOIN gold.DimProcedure p
+    ON p.ProcedureKey = m.ProcedureKey
+WHERE p.ProcedureID IN
+(
+    110,
+    107,
+    361,
+    37,
+    32,
+    362,
+    363,
+    810,
+    811,
+    371,
+    372,
+    814,
+    815,
+    715
+);
+
+
+/* ============================================================
+   REVIEW RESULTS
+   ============================================================ */
+
+SELECT
+    p.ProcedureKey,
+    p.ProcedureID,
+    p.ProcedureNameEN,
+    p.ProcedureNameAR,
+    m.IsSalesMetricEligible,
+    m.IsRentalRelated,
+    m.MarketStage,
+    m.IsCoreTransactionCountEligible,
+    m.ClassificationStatus,
+    m.BusinessDefinition,
+    m.ReviewNotes
+FROM gold.DimProcedure p
+INNER JOIN gold.ProcedureAnalyticsMapping m
+    ON p.ProcedureKey = m.ProcedureKey
+ORDER BY
+    m.ClassificationStatus,
+    p.ProcedureNameEN;
+go
